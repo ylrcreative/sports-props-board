@@ -96,7 +96,14 @@ h3{font:700 1.18rem/1.25 var(--head);margin:0}
 .sec h4{font-size:.88rem;font-weight:600;color:var(--muted);margin:0 0 2px}
 .sec p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
 .warn{background:var(--soft);padding:9px 11px}.warn h4{color:var(--ink)}
-.foot{margin:12px 0 0;color:var(--muted);font-size:.88rem}
+.sec h4{font:700 1.02rem/1.3 var(--head);color:var(--ink);border-bottom:2px solid var(--gold);padding-bottom:4px;margin:0 0 8px}
+.sec{margin-top:20px}.sec h5{font-size:.95rem;font-weight:700;margin:12px 0 4px}.sec h5:first-child{margin-top:0}
+.sec ul,.src ul{margin:0;padding-left:20px}.sec li,.src li{margin-bottom:5px;overflow-wrap:anywhere}.sec li::marker{color:var(--gold)}
+.sec .players{list-style:none;padding:0}.sec .players li{display:grid;grid-template-columns:minmax(0,9fr) minmax(0,11fr);gap:2px 12px;padding:6px 0;margin:0;border-bottom:1px solid var(--soft)}.sec .players li:last-child{border:0}.sec .players .wide{display:block}
+.players b{font-weight:600}.nums{font-variant-numeric:tabular-nums}.nums span{display:block}
+.warn .players li{border-color:var(--bg)}
+.src{margin-top:10px;font-size:.88rem;color:var(--muted)}.src summary{display:list-item;list-style:disclosure-closed inside;padding:10px 0;min-height:44px}.src[open] summary{list-style-type:disclosure-open}.src summary::after{content:none}
+.foot{margin:16px 0 0;color:var(--muted);font-size:.88rem}
 .news{margin-top:16px;border:2px solid var(--gold)}.news summary{font:700 1.1rem/1.2 var(--head)}.news summary::after{content:"+ Show";border:0;padding:0;font-family:Inter,sans-serif}.news[open]>summary::after{content:"\2212  Hide"}.news ul{margin:0;padding:0 16px 12px 34px}.news li{margin-bottom:6px}.news small{color:var(--muted);font-size:.85rem}
 .empty{grid-column:1/-1;padding:40px 0;text-align:center;color:var(--muted)}
 .note{color:var(--muted);font-size:.9rem;max-width:72ch;padding-bottom:48px}
@@ -223,6 +230,50 @@ function toggleText() {
   b.textContent = "Filters" + (active ? " (" + active + ")" : "") + (open ? " \u25B4" : " \u25BE");
   b.setAttribute("aria-expanded", open);
 }
+// Turns the plain text in the data into headings and lists.
+function split(text, at) { // split, but never inside parentheses
+  const out = []; let depth = 0, from = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "(") depth++; else if (text[i] === ")") depth = Math.max(0, depth - 1);
+    else if (!depth) { const m = at.exec(text.slice(i)); if (m && m.index === 0) { out.push(text.slice(from, i)); i += m[0].length - 1; from = i + 1; } }
+  }
+  out.push(text.slice(from)); return out.map(x => x.trim()).filter(Boolean);
+}
+function sentences(text) {
+  const out = []; let from = 0, m; const re = /[.!?]\s+(?=[A-Z0-9"'])/g;
+  while ((m = re.exec(text))) {
+    const before = text.slice(from, m.index);
+    if (/(^|[\s(.])([A-Z]|Jr|Sr|St|No|vs|Dr|Mt)$/.test(before)) continue;
+    if ((before.match(/\(/g) || []).length > (before.match(/\)/g) || []).length) continue;
+    out.push(before + text[m.index]); from = re.lastIndex;
+  }
+  out.push(text.slice(from)); return out.map(x => x.trim().replace(/\.$/, "")).filter(Boolean);
+}
+const cap = x => /^[a-z]/.test(x) ? x[0].toUpperCase() + x.slice(1) : x;
+function bullets(items) { const u = make("ul"); items.forEach(x => u.append(make("li", "", cap(x)))); return u; }
+function players(items) { // "Name 25.5 pts, 4.5 reb" becomes a name and its numbers
+  const u = make("ul", "players");
+  items.forEach(x => {
+    const li = make("li"), m = /^(.*?[A-Za-z.)'])\s+(?=(?:[+-]?\d|to |longest ))(.*)$/.exec(x);
+    if (!m) { li.className = "wide"; li.textContent = x; u.append(li); return; }
+    const s = make("span", "nums"); li.append(make("b", "", m[1]), s);
+    split(m[2], /,\s+/).forEach(t => s.append(make("span", "", t), " ")); u.append(li);
+  });
+  return u;
+}
+function propList(text) {
+  if (!text) return null; const box = make("div");
+  sentences(text).forEach(part => { const m = /^([A-Z][A-Za-z ]{3,30}): (.*)$/s.exec(part); if (m) box.append(make("h5", "", m[1])); box.append(players(split(m ? m[2] : part, /;\s+/))); });
+  return box;
+}
+function teamList(text, tm, isStars) {
+  if (!text) return null; const box = make("div"), list = t => isStars ? players(t.split("\n").flatMap(l => split(l.trim().replace(/\.$/, ""), /;\s+/))) : bullets(sentences(t).flatMap(x => split(x, /;\s+/)));
+  const names = (tm || []).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const parts = names ? text.split(new RegExp("(?:^|\\s)(" + names + "): ")) : [text];
+  if (parts[0].trim()) { const b = isStars ? list(parts[0]) : sentences(parts[0]); if (Array.isArray(b)) box.append(b.length > 1 ? bullets(b) : make("p", "", b[0] + ".")); else box.append(b); }
+  for (let i = 1; i < parts.length; i += 2) { if (parts[i + 1].trim()) box.append(make("h5", "", parts[i]), list(parts[i + 1])); }
+  return box;
+}
 function card(g, showDate) {
   const c = make("details", "card"), s = make("summary"), top = make("div", "top"), body = make("div", "body");
   top.append(make("span", "", (showDate ? g.date + ", " : "") + g.time + " ET / " + fmt(g.at) + " CT"), make("span", "tv", g.tv));
@@ -232,14 +283,16 @@ function card(g, showDate) {
   const list = g.final ? [["Final", g.final]] : over(g) ? [["Finished", "score not added yet"]] : g.spread ? [["Spread", g.spread], ["Total", g.total], ["Moneyline", g.ml || "check your book"]] : [["Lines", "not posted yet"]];
   list.forEach(([k, v]) => { const x = make("span", "", k + " "); x.append(make("b", "", v)); chips.append(x); });
   s.append(top, lg, make("h3", "", g.match), chips);
-  const sec = (h, t, cls) => { if (!t) return; const d = make("div", "sec " + (cls || "")); d.append(make("h4", "", h), make("p", "", t)); body.append(d); };
-  sec("Prop lines", g.props);
-  sec("Stars to know", g.stars);
-  sec(g.lg === "CFB" ? "Opt-outs, portal and injuries" : "Injuries and status", g.inj, "warn");
-  sec("Head to head", g.h2h);
+  const sec = (h, node, cls) => { if (!node) return; const d = make("div", "sec " + (cls || "")); d.append(make("h4", "", h), node); body.append(d); };
+  sec("Prop lines", propList(g.props));
+  sec("Stars to know", teamList(g.stars, g.tm, true));
+  sec(g.lg === "CFB" ? "Opt-outs, portal and injuries" : "Injuries and status", teamList(g.inj, g.tm), "warn");
+  sec("Head to head", teamList(g.h2h, []));
+  sec("Quick fact", teamList(g.fact, []));
   const hist = (g.tm || []).map(n => { const x = (teams[g.lg] || {})[n]; return x && n + ": " + [x.now, x.hist].filter(Boolean).join(" "); });
-  sec("Team history and stats", [g.fact, ...hist].filter(Boolean).join("\n"));
-  body.append(make("p", "foot", g.venue + (g.src && !g.final ? ". Lines: " + g.src + "." : "")));
+  sec("Team history and stats", teamList(hist.filter(Boolean).join("\n"), g.tm));
+  body.append(make("p", "foot", g.venue));
+  if (g.src && !g.final) { const s2 = make("details", "src"); s2.append(make("summary", "", "Where these lines came from"), bullets(split(g.src, /;\s+/))); body.append(s2); }
   c.append(s, body); return c;
 }
 function render() {
@@ -268,7 +321,7 @@ function route() {
 $("done").addEventListener("change", () => { choices(); render(); });
 $("reset").addEventListener("click", () => { ["q", "day", "tv"].forEach(i => $(i).value = ""); $("sort").value = "time"; ["notes", "opts", "news", "cfp", "done"].forEach(i => $(i).checked = false); choices(); render(); });
 $("ftoggle").addEventListener("click", () => { $("fbody").hidden = !$("fbody").hidden; toggleText(); });
-$("expall").addEventListener("click", e => { const d = [...document.querySelectorAll("#grid details")], open = d.some(x => !x.open); d.forEach(x => x.open = open); e.target.textContent = open ? "Collapse all" : "Expand all"; });
+$("expall").addEventListener("click", e => { const d = [...document.querySelectorAll("#grid > details")], open = d.some(x => !x.open); d.forEach(x => x.open = open); e.target.textContent = open ? "Collapse all" : "Expand all"; });
 const D = JSON.parse($("data").textContent.replace(/<!--.*?-->/g, "")), s = D.status;
 teams = D.teams; games = [D.nba, D.cbb, D.nfl, D.cfb].flat().sort((x, y) => x.iso < y.iso ? -1 : x.iso > y.iso ? 1 : 0); prep();
 $("upd").textContent = "Updated " + new Date(s.updated).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" }) + " Central";
